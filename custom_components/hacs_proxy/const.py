@@ -1,5 +1,4 @@
 DOMAIN = "hacs_proxy"
-HACS_DOMAIN = "hacs"
-
+MARKETPLACE = "marketplace"
 CONF_ENABLE = "enable"
 CONF_PROXY = "proxy"

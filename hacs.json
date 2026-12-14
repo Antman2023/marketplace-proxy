@@ -1,6 +1,5 @@
 {
-  "name": "HACS Proxy",
-  "homeassistant": "0.115.0",
-  "country": "CN",
+  "name": "Marketplace Proxy",
+  "homeassistant": "2026.12.2",
   "render_readme": true
 }

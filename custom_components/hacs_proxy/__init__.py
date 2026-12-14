@@ -1,78 +1,87 @@
+"""Use a dedicated proxied HTTP session for the built-in Marketplace."""
 from __future__ import annotations
 
-from typing import Any
+import logging
+from urllib.parse import urlsplit
 
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import (
+    ConfigEntryState, SIGNAL_CONFIG_ENTRY_CHANGED,
+)
+from homeassistant.core import callback
+from homeassistant.exceptions import ConfigEntryError
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-import asyncio
-from aiohttp.client import ClientSession
-from aiohttp.typedefs import StrOrURL
+from .const import CONF_ENABLE, CONF_PROXY, MARKETPLACE
 
-from .const import CONF_ENABLE, CONF_PROXY, DOMAIN, HACS_DOMAIN
+_LOGGER = logging.getLogger(__name__)
 
-class Proxy:
-    def __init__(self, origin, proxy=None):
-        self._origin = origin
-        self._proxy_info = proxy
-    
-    async def get(self, url: StrOrURL, **kwargs: Any):
-        args = {**kwargs, 'proxy': self._proxy_info}
-        return await self._origin.get(url, **args)
-    
-    def __getattr__(self, name):
-        return getattr(self._origin, name)
 
-async def async_initialize_integration(
-    hass: HomeAssistant,
-    config_entry: ConfigEntry | None = None,
-) -> bool:
-    """Initialize the integration"""
-    hacs = hass.data.get(HACS_DOMAIN)
-    if hacs is None:
-        return False
-    
-    config = config_entry.data
+class Binding:
+    """Replace only the references held by the Marketplace, never the shared session."""
+
+    def __init__(self, session):
+        self.session = session
+        self.originals = []
+
+    def attach(self, manager):
+        slots = [
+            (manager, "session"),
+            (manager.data_client, "_session"),
+            (manager.githubapi, "_session"),
+            (manager.githubapi._client, "_session"),
+        ]
+        if self.originals and self.originals[0][0] is manager:
+            return
+        originals = [(obj, attr, getattr(obj, attr)) for obj, attr in slots]
+        self.restore()
+        self.originals = originals
+        for obj, attr in slots:
+            setattr(obj, attr, self.session)
+        _LOGGER.info("Marketplace proxy attached to catalog, downloads and GitHub API")
+
+    def restore(self):
+        for obj, attr, original in self.originals:
+            if getattr(obj, attr) is self.session:
+                setattr(obj, attr, original)
+        self.originals.clear()
+
+
+async def async_setup_entry(hass, entry):
+    config = {**entry.data, **entry.options}
+    entry.runtime_data = None
     if not config.get(CONF_ENABLE):
         return True
+    proxy = config.get(CONF_PROXY, "").strip()
+    try:
+        url = urlsplit(proxy)
+        valid = url.scheme in ("http", "https") and url.hostname and url.port
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ConfigEntryError("Expected a proxy URL with HTTP(S) scheme, host and port")
 
-    session = hacs.session
-    if not isinstance(session, ClientSession):
-        return True
+    session = async_create_clientsession(hass, proxy=proxy)
+    entry.runtime_data = binding = Binding(session)
+    entry.async_on_unload(binding.restore)
 
-    proxy = Proxy(session, config.get(CONF_PROXY))
-    hacs.session = proxy
-    hacs.github._session = proxy
-    hacs.githubapi._session = proxy
+    @callback
+    def changed(_change, target):
+        if target.domain != MARKETPLACE:
+            return
+        if target.state is ConfigEntryState.LOADED:
+            binding.attach(target.runtime_data)
+        elif target.state is ConfigEntryState.NOT_LOADED:
+            binding.restore()
 
-    return True
-
-async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
-    """Set up this integration using UI."""
-    config_entry.add_update_listener(async_reload_entry)
-    return await async_initialize_integration(hass=hass, config_entry=config_entry)
-
-
-async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
-    """Handle removal of an entry."""
-    hacs = hass.data[HACS_DOMAIN]
-    if hacs is None:
-        return True
-
-    session = hacs.session
-    if not isinstance(session, Proxy):
-        return True
-
-    origin = session._origin
-    hacs.session = origin
-    hacs.github._session = origin
-    hacs.githubapi._session = origin
-
+    entry.async_on_unload(async_dispatcher_connect(
+        hass, SIGNAL_CONFIG_ENTRY_CHANGED, changed))
+    for target in hass.config_entries.async_entries(MARKETPLACE):
+        changed(None, target)
     return True
 
 
-async def async_reload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
-    """Reload the HACS config entry."""
-    await async_unload_entry(hass, config_entry)
-    await asyncio.sleep(1)
-    await async_setup_entry(hass, config_entry)
+async def async_unload_entry(hass, entry):
+    if entry.runtime_data:
+        entry.runtime_data.restore()
+    return True

@@ -3,30 +3,28 @@
         "abort": {
             "single_instance_allowed": "Only a single configuration is allowed."
         },
-        "error": {
-        },
+        "error": {},
         "step": {
             "user": {
                 "data": {
                     "enable": "Enable",
                     "proxy": "Proxy Url"
                 },
-                "description": "Set up proxy for HACS",
-                "title": "HACS Proxy"
+                "description": "Set up proxy for Marketplace",
+                "title": "Marketplace Proxy"
             }
         }
     },
     "options": {
-        "abort": {
-        },
+        "abort": {},
         "step": {
-            "user": {
+            "init": {
                 "data": {
                     "enable": "Enable",
                     "proxy": "Proxy Url"
                 },
-                "description": "Set up proxy for HACS",
-                "title": "HACS Proxy"
+                "description": "Set up proxy for Marketplace",
+                "title": "Marketplace Proxy"
             }
         }
     },

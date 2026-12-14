@@ -9,20 +9,20 @@
                     "enable": "启用代理",
                     "proxy": "代理地址"
                 },
-                "description": "为HACS设置代理",
-                "title": "HACS代理"
+                "description": "为Marketplace设置代理",
+                "title": "Marketplace代理"
             }
         }
     },
     "options": {
         "step": {
-            "user": {
+            "init": {
                 "data": {
                     "enable": "启用代理",
                     "proxy": "代理地址"
                 },
-                "description": "为HACS设置代理",
-                "title": "HACS代理"
+                "description": "为Marketplace设置代理",
+                "title": "Marketplace代理"
             }
         }
     },
